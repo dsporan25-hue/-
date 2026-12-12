@@ -1,8 +1,33 @@
+# Dependencies
 node_modules/
-build/
+
+# Web & Capacitor build outputs
 dist/
+build/
 coverage/
-.DS_Store
-*.log
+
+# Android / Gradle generated & local files
+.gradle/
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/
+**/local.properties
+*.apk
+*.aab
+
+# Keystore & signing secrets (never commit!)
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+
+# Native Firebase config (inject via GitHub Secret GOOGLE_SERVICES_JSON_BASE64 if needed)
+google-services.json
+
+# Environment & OS files
 .env*
 !.env.example
+.DS_Store
+*.log

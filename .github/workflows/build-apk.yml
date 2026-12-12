@@ -17,22 +17,29 @@ jobs:
       has_signing_secrets: ${{ steps.check_secrets.outputs.ready }}
 
     steps:
-      - name: Checkout repository
+      - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 24 (required by Capacitor 9 CLI)
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-
-      - name: Set up JDK 21 (required by Capacitor 9 / AGP 9)
+      - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '21'
+          distribution: temurin
+          java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Ensure Android SDK 34 platform & build-tools via runner cmdline-tools
+        run: |
+          SDK_MANAGER=$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)
+          if [ -n "$SDK_MANAGER" ]; then
+            yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDK_MANAGER" "platforms;android-34" "build-tools;34.0.0"
+          else
+            echo "Using pre-installed runner Android SDK at ${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          fi
 
       - name: Cache Gradle packages
         uses: actions/cache@v4
@@ -55,40 +62,37 @@ jobs:
       - name: Build web assets
         run: npm run build
 
-      - name: Initialize & sync Capacitor Android
+      - name: Sync Capacitor Android
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
 
-      - name: Inject google-services.json from GitHub Secret (if provided)
+      - name: Configure google-services.json (if committed or in secret)
         env:
           GOOGLE_SERVICES_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_B64" ]; then
+          if [ -f "android/app/google-services.json" ]; then
+            echo "Using existing android/app/google-services.json from repository."
+          elif [ -n "$GOOGLE_SERVICES_B64" ]; then
             echo "$GOOGLE_SERVICES_B64" | base64 -d > android/app/google-services.json
-            echo "Injected android/app/google-services.json from secret."
+            echo "Injected android/app/google-services.json from GitHub Secret."
           else
-            echo "No GOOGLE_SERVICES_JSON_BASE64 secret set; building with Firebase Web SDK config."
+            echo "No google-services.json found; building with Firebase Web SDK config."
           fi
 
       - name: Build Debug APK with Gradle
         run: |
           cd android
-          chmod +x gradlew
+          chmod +x ./gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Prepare APK filename
-        run: |
-          mkdir -p release-apks
-          cp android/app/build/outputs/apk/debug/app-debug.apk "release-apks/dudher-khata-build-${{ github.run_number }}-debug.apk"
-
-      - name: Upload workflow artifact (milk-app-apk)
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: milk-app-apk
-          path: release-apks/dudher-khata-build-${{ github.run_number }}-debug.apk
+          path: android/app/build/outputs/apk/debug/*.apk
           retention-days: 30
 
       - name: Publish Debug APK to GitHub Releases
@@ -99,7 +103,7 @@ jobs:
           body: |
             স্বয়ংক্রিয়ভাবে তৈরি করা Android Debug APK (Run #${{ github.run_number }})।
             ফোনে ইনস্টল করতে নিচের `.apk` ফাইলটি ডাউনলোড করুন।
-          files: release-apks/dudher-khata-build-${{ github.run_number }}-debug.apk
+          files: android/app/build/outputs/apk/debug/*.apk
           make_latest: true
 
       - name: Check if release signing secrets exist
@@ -123,22 +127,27 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-
-      - name: Set up JDK 21
+      - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '21'
+          distribution: temurin
+          java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Ensure Android SDK 34 platform & build-tools via runner cmdline-tools
+        run: |
+          SDK_MANAGER=$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)
+          if [ -n "$SDK_MANAGER" ]; then
+            yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDK_MANAGER" "platforms;android-34" "build-tools;34.0.0"
+          fi
 
       - name: Cache Gradle packages
         uses: actions/cache@v4
@@ -161,18 +170,20 @@ jobs:
       - name: Build web assets
         run: npm run build
 
-      - name: Initialize & sync Capacitor Android
+      - name: Sync Capacitor Android
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
 
-      - name: Inject google-services.json from GitHub Secret (if provided)
+      - name: Configure google-services.json (if committed or in secret)
         env:
           GOOGLE_SERVICES_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_B64" ]; then
+          if [ -f "android/app/google-services.json" ]; then
+            echo "Using existing android/app/google-services.json from repository."
+          elif [ -n "$GOOGLE_SERVICES_B64" ]; then
             echo "$GOOGLE_SERVICES_B64" | base64 -d > android/app/google-services.json
           fi
 
@@ -185,7 +196,7 @@ jobs:
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > /tmp/release-keystore.jks
           cd android
-          chmod +x gradlew
+          chmod +x ./gradlew
           ./gradlew assembleRelease --no-daemon \
             -Pandroid.injected.signing.store.file=/tmp/release-keystore.jks \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
@@ -193,21 +204,16 @@ jobs:
             -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
           rm -f /tmp/release-keystore.jks
 
-      - name: Prepare Signed Release APK filename
-        run: |
-          mkdir -p release-apks
-          cp android/app/build/outputs/apk/release/app-release.apk "release-apks/dudher-khata-build-${{ github.run_number }}-release.apk"
-
       - name: Upload signed release artifact
         uses: actions/upload-artifact@v4
         with:
           name: milk-app-apk-signed
-          path: release-apks/dudher-khata-build-${{ github.run_number }}-release.apk
+          path: android/app/build/outputs/apk/release/*.apk
           retention-days: 30
 
       - name: Attach Signed Release APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          files: release-apks/dudher-khata-build-${{ github.run_number }}-release.apk
+          files: android/app/build/outputs/apk/release/*.apk
           make_latest: true

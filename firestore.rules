@@ -1,0 +1,406 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidJoinCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[0-9]{6}$');
+    }
+
+    // Master Gate: Membership check inside the target household
+    function isHouseholdMember(householdId) {
+      return isSignedIn()
+        && isValidId(householdId)
+        && exists(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid));
+    }
+
+    function isHouseholdAdmin(householdId) {
+      return isHouseholdMember(householdId)
+        && get(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data, docUid) {
+      return data.keys().hasAll(['uid', 'householdId', 'email', 'displayName', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'householdId', 'email', 'displayName', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == docUid
+        && isValidId(data.householdId)
+        && data.email is string && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJoinCodeDoc(data, docCode) {
+      return data.keys().hasAll(['code', 'householdId', 'householdName', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['code', 'householdId', 'householdName', 'createdByUid', 'createdAt'])
+        && isValidJoinCode(data.code)
+        && data.code == docCode
+        && isValidId(data.householdId)
+        && data.householdName is string && data.householdName.size() >= 1 && data.householdName.size() <= 80
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidHousehold(data) {
+      return data.keys().hasAll(['name', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && isValidId(data.ownerUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, docUid) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'photoUrl', 'role', 'joinedWithCode', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'photoUrl', 'role', 'joinedWithCode', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == docUid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.email is string && data.email.size() <= 160
+        && data.photoUrl is string && data.photoUrl.size() <= 500
+        && data.role in ['admin', 'member']
+        && data.joinedWithCode is string && data.joinedWithCode.size() <= 6
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll(['pricePerLiter', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['pricePerLiter', 'updatedByUid', 'updatedAt'])
+        && (data.pricePerLiter is int || data.pricePerLiter is float)
+        && data.pricePerLiter > 0
+        && data.pricePerLiter <= 5000
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJoinSetting(data) {
+      return data.keys().hasAll(['activeCode', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['activeCode', 'updatedByUid', 'updatedAt'])
+        && data.activeCode is string
+        && (data.activeCode == '' || isValidJoinCode(data.activeCode))
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerCounter(data) {
+      return data.keys().hasAll(['nextSeq', 'updatedAt'])
+        && data.keys().hasOnly(['nextSeq', 'updatedAt'])
+        && data.nextSeq is int
+        && data.nextSeq >= 1
+        && data.nextSeq <= 999999
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll([
+          'code', 'codeStatus', 'name', 'phone', 'photoDataUrl',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'codeStatus', 'name', 'phone', 'photoDataUrl',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.code is string
+        && data.code.size() >= 4 && data.code.size() <= 24
+        && data.code.matches('^([0-9]{4}|T-[A-Z0-9]{4,10})$')
+        && data.codeStatus in ['assigned', 'pending']
+        && ((data.codeStatus == 'assigned' && data.code.matches('^[0-9]{4}$'))
+          || (data.codeStatus == 'pending' && data.code.matches('^T-[A-Z0-9]{4,10}$')))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.phone is string && data.phone.size() <= 20
+        && data.photoDataUrl is string && data.photoDataUrl.size() <= 60000
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'customerId', 'customerName', 'customerCode', 'type', 'date',
+          'liters', 'pricePerLiter', 'amount', 'note',
+          'soldByUid', 'soldByName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'customerId', 'customerName', 'customerCode', 'type', 'date',
+          'liters', 'pricePerLiter', 'amount', 'note',
+          'soldByUid', 'soldByName', 'createdAt'
+        ])
+        && isValidId(data.customerId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80
+        && data.customerCode is string && data.customerCode.size() >= 4 && data.customerCode.size() <= 24
+        && data.type in ['sale', 'payment']
+        && data.date is string && data.date.size() == 10 && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (data.liters is int || data.liters is float)
+        && (data.pricePerLiter is int || data.pricePerLiter is float)
+        && (data.amount is int || data.amount is float)
+        && data.amount > 0 && data.amount <= 50000000
+        && (
+          (data.type == 'sale'
+            && data.liters > 0 && data.liters <= 10000
+            && data.pricePerLiter > 0 && data.pricePerLiter <= 5000)
+          ||
+          (data.type == 'payment'
+            && data.liters == 0
+            && data.pricePerLiter == 0)
+        )
+        && data.note is string && data.note.size() <= 120
+        && isValidId(data.soldByUid)
+        && data.soldByName is string && data.soldByName.size() >= 1 && data.soldByName.size() <= 80
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Startup connection check document
+    match /test/connection {
+      allow get: if request.auth != null;
+    }
+
+    // User profile storing the user's householdId (strictly private to the user)
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+
+      allow create: if isOwner(uid)
+        && isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(uid)
+        && isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['householdId', 'email', 'displayName', 'updatedAt']);
+
+      allow delete: if isOwner(uid) && isValidId(uid);
+    }
+
+    // 6-digit invite codes (NO LIST ACCESS - get only so codes cannot be enumerated)
+    match /joinCodes/{code} {
+      allow get: if isSignedIn() && isValidJoinCode(code);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidJoinCode(code)
+        && isValidJoinCodeDoc(incoming(), code)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && isHouseholdAdmin(incoming().householdId);
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && isValidJoinCode(code)
+        && isHouseholdAdmin(existing().householdId);
+    }
+
+    // Household root & subcollections
+    match /households/{householdId} {
+      allow get: if isHouseholdMember(householdId);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(householdId)
+        && isValidHousehold(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isHouseholdAdmin(householdId)
+        && isValidHousehold(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']);
+
+      allow delete: if false;
+
+      // Household members keyed by Firebase Auth UID
+      match /members/{memberUid} {
+        allow get, list: if isHouseholdMember(householdId);
+
+        // Two safe creation paths without Cloud Functions:
+        // 1) Household creator bootstrapping themselves as admin in the same batch as household creation
+        // 2) New user joining via a valid /joinCodes/{code} pointing to this exact householdId
+        allow create: if isSignedIn()
+          && isValidId(householdId)
+          && isValidId(memberUid)
+          && memberUid == request.auth.uid
+          && isValidMember(incoming(), memberUid)
+          && incoming().createdAt == request.time
+          && (
+            (
+              incoming().role == 'admin'
+              && incoming().joinedWithCode == ''
+              && getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
+            )
+            ||
+            (
+              incoming().role == 'member'
+              && isValidJoinCode(incoming().joinedWithCode)
+              && exists(/databases/$(database)/documents/joinCodes/$(incoming().joinedWithCode))
+              && get(/databases/$(database)/documents/joinCodes/$(incoming().joinedWithCode)).data.householdId == householdId
+            )
+          );
+
+        allow update: if isHouseholdAdmin(householdId)
+          && isValidId(memberUid)
+          && isValidMember(incoming(), memberUid)
+          && incoming().uid == existing().uid
+          && incoming().joinedWithCode == existing().joinedWithCode
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'photoUrl']);
+
+        // Only admin can remove members (and cannot remove themselves)
+        allow delete: if isHouseholdAdmin(householdId)
+          && isValidId(memberUid)
+          && memberUid != request.auth.uid;
+      }
+
+      // Household settings: 'pricing' (readable by all members, writable by admin) & 'join' (admin only)
+      match /settings/{settingId} {
+        allow get: if (settingId == 'pricing' && isHouseholdMember(householdId))
+          || (settingId == 'join' && isHouseholdAdmin(householdId));
+        allow list: if false;
+
+        allow create: if isSignedIn()
+          && isValidId(householdId)
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && (
+            (
+              settingId == 'pricing'
+              && isValidAppSettings(incoming())
+              && (
+                isHouseholdAdmin(householdId)
+                || getAfter(/databases/$(database)/documents/households/$(householdId)).data.ownerUid == request.auth.uid
+              )
+            )
+            ||
+            (
+              settingId == 'join'
+              && isValidJoinSetting(incoming())
+              && isHouseholdAdmin(householdId)
+            )
+          );
+
+        allow update: if isHouseholdAdmin(householdId)
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && (
+            (
+              settingId == 'pricing'
+              && isValidAppSettings(incoming())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['pricePerLiter', 'updatedByUid', 'updatedAt'])
+            )
+            ||
+            (
+              settingId == 'join'
+              && isValidJoinSetting(incoming())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['activeCode', 'updatedByUid', 'updatedAt'])
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // Atomic sequence counter for 4-digit customer codes
+      match /counters/{counterId} {
+        allow get: if isHouseholdMember(householdId) && counterId == 'customers';
+        allow list: if false;
+
+        allow create: if isHouseholdMember(householdId)
+          && counterId == 'customers'
+          && isValidCustomerCounter(incoming())
+          && incoming().nextSeq == 1
+          && incoming().updatedAt == request.time;
+
+        allow update: if isHouseholdMember(householdId)
+          && counterId == 'customers'
+          && isValidCustomerCounter(incoming())
+          && incoming().nextSeq == existing().nextSeq + 1
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['nextSeq', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // Customer directory inside household (members can add/edit; ONLY admin can delete)
+      match /customers/{customerId} {
+        allow get: if isHouseholdMember(householdId) && isValidId(customerId);
+        allow list: if isHouseholdMember(householdId);
+
+        allow create: if isHouseholdMember(householdId)
+          && isValidId(customerId)
+          && isValidCustomer(incoming())
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isHouseholdMember(householdId)
+          && isValidId(customerId)
+          && isValidCustomer(incoming())
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'photoDataUrl', 'updatedAt'])
+            ||
+            (
+              existing().codeStatus == 'pending'
+              && incoming().codeStatus == 'assigned'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'codeStatus', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isHouseholdAdmin(householdId) && isValidId(customerId);
+      }
+
+      // Milk sales & cash payment transactions inside household
+      match /transactions/{transactionId} {
+        allow get: if isHouseholdMember(householdId) && isValidId(transactionId);
+        allow list: if isHouseholdMember(householdId);
+
+        allow create: if isHouseholdMember(householdId)
+          && isValidId(transactionId)
+          && isValidTransaction(incoming())
+          && incoming().soldByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/households/$(householdId)/customers/$(incoming().customerId));
+
+        allow update: if false;
+
+        allow delete: if isHouseholdMember(householdId) && isValidId(transactionId);
+      }
+    }
+  }
+}

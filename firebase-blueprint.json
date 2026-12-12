@@ -1,0 +1,331 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Maps an authenticated Firebase user UID to their active householdId.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "householdId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "householdId", "email", "displayName", "updatedAt"]
+    },
+    "JoinCode": {
+      "title": "JoinCode",
+      "description": "6-digit invite code pointing to a household. Get-only (no listing).",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        },
+        "householdId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "householdName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "householdId", "householdName", "createdByUid", "createdAt"]
+    },
+    "Household": {
+      "title": "Household",
+      "description": "Top-level dairy household container.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Authorized member of a household (admin or member).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "member"]
+        },
+        "joinedWithCode": {
+          "type": "string",
+          "maxLength": 6
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "email", "photoUrl", "role", "joinedWithCode", "createdAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Household milk pricing configuration editable only by the household admin.",
+      "type": "object",
+      "properties": {
+        "pricePerLiter": {
+          "type": "number"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["pricePerLiter", "updatedByUid", "updatedAt"]
+    },
+    "JoinCodeSetting": {
+      "title": "JoinCodeSetting",
+      "description": "Active 6-digit join code visible only to the household admin.",
+      "type": "object",
+      "properties": {
+        "activeCode": {
+          "type": "string",
+          "maxLength": 6
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["activeCode", "updatedByUid", "updatedAt"]
+    },
+    "CustomerCounter": {
+      "title": "CustomerCounter",
+      "description": "Atomic sequence counter for 4-digit customer codes within a household.",
+      "type": "object",
+      "properties": {
+        "nextSeq": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["nextSeq", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Milk customer profile within a household.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^([0-9]{4}|T-[A-Z0-9]{4,10})$"
+        },
+        "codeStatus": {
+          "type": "string",
+          "enum": ["assigned", "pending"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "photoDataUrl": {
+          "type": "string",
+          "maxLength": 60000
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "codeStatus", "name", "phone", "photoDataUrl", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "LedgerTransaction": {
+      "title": "LedgerTransaction",
+      "description": "Milk sale or cash payment entry within a household.",
+      "type": "object",
+      "properties": {
+        "customerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "customerCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24
+        },
+        "type": {
+          "type": "string",
+          "enum": ["sale", "payment"]
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "liters": {
+          "type": "number"
+        },
+        "pricePerLiter": {
+          "type": "number"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "soldByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "soldByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["customerId", "customerName", "customerCode", "type", "date", "liters", "pricePerLiter", "amount", "note", "soldByUid", "soldByName", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User-to-household mapping owned by each user."
+    },
+    "/joinCodes/{code}": {
+      "schema": { "$ref": "#/entities/JoinCode" },
+      "description": "6-digit household invite codes (get-only, no list)."
+    },
+    "/households/{householdId}": {
+      "schema": { "$ref": "#/entities/Household" },
+      "description": "Household root document."
+    },
+    "/households/{householdId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Approved household members keyed by Firebase Auth UID."
+    },
+    "/households/{householdId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Household pricing ('pricing') and admin join-code mirror ('join')."
+    },
+    "/households/{householdId}/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/CustomerCounter" },
+      "description": "Atomic sequential counter for 4-digit customer codes."
+    },
+    "/households/{householdId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Household milk customer directory."
+    },
+    "/households/{householdId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/LedgerTransaction" },
+      "description": "Household milk sales and payment transactions."
+    }
+  }
+}

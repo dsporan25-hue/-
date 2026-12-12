@@ -1,0 +1,8 @@
+{
+  "name": "দুধের খাতা — দুধ বিক্রির হিসাব",
+  "description": "ছোট খামারি ও গোয়ালাদের জন্য অফলাইন-সমর্থিত বাংলা দুধ বিক্রি, বাকি আদায় ও পরিবারের সদস্যদের যৌথ হিসাবের খাতা।",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

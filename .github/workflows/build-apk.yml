@@ -56,7 +56,7 @@ jobs:
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
-            npm ci --legacy-peer-deps
+            npm ci --legacy-peer-deps || npm ci || npm install --legacy-peer-deps
           else
             npm install --legacy-peer-deps
           fi
@@ -206,7 +206,7 @@ jobs:
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
-            npm ci --legacy-peer-deps
+            npm ci --legacy-peer-deps || npm ci || npm install --legacy-peer-deps
           else
             npm install --legacy-peer-deps
           fi

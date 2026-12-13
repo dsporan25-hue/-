@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-debug:
-    name: Build Debug APK & Publish Release
+    name: Build Debug APK & AAB
     runs-on: ubuntu-latest
     outputs:
       has_signing_secrets: ${{ steps.check_secrets.outputs.ready }}
@@ -20,26 +20,28 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17 (Temurin)
+      - name: Set up JDK 21 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      - name: Set up Node.js
+      - name: Set up Node.js 24 LTS
         uses: actions/setup-node@v4
         with:
           node-version: '24'
 
-      - name: Ensure Android SDK 34 platform & build-tools via runner cmdline-tools
+      - name: Configure Android SDK (API 35 & Build Tools 35.0.0)
         run: |
-          SDK_MANAGER=$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)
-          if [ -n "$SDK_MANAGER" ]; then
-            yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
-            "$SDK_MANAGER" "platforms;android-34" "build-tools;34.0.0"
-          else
-            echo "Using pre-installed runner Android SDK at ${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_MANAGER="$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          if [ -z "$SDK_MANAGER" ]; then
+            echo "Error: sdkmanager not found under $SDK_ROOT"
+            exit 1
           fi
+          yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDK_MANAGER" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Cache Gradle packages
         uses: actions/cache@v4
@@ -47,7 +49,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'package.json') }}
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'package-lock.json', 'package.json') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
 
@@ -59,8 +61,23 @@ jobs:
             npm install --legacy-peer-deps
           fi
 
+      - name: TypeScript validation
+        run: npm run lint
+
       - name: Build web assets
         run: npm run build
+
+      - name: Verify web assets directory exists
+        run: |
+          test -d dist
+          test -f dist/index.html
+          ls -la dist
+
+      - name: Validate Capacitor configuration
+        run: |
+          node -e "const fs=require('fs'); const cfg=JSON.parse(fs.readFileSync('capacitor.config.json','utf8')); if(!cfg.appId || !cfg.webDir) { throw new Error('Invalid capacitor.config.json'); } console.log('Capacitor config valid:', cfg);"
+          npx cap doctor
+          npx cap ls
 
       - name: Sync Capacitor Android
         run: |
@@ -68,6 +85,15 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+
+      - name: Verify Android project files exist
+        run: |
+          test -f android/gradlew
+          test -f android/build.gradle
+          test -f android/app/build.gradle
+          test -f android/gradle/wrapper/gradle-wrapper.properties
+          test -f android/app/src/main/assets/capacitor.config.json
+          test -f android/app/src/main/assets/public/index.html
 
       - name: Configure google-services.json (if committed or in secret)
         env:
@@ -82,17 +108,31 @@ jobs:
             echo "No google-services.json found; building with Firebase Web SDK config."
           fi
 
-      - name: Build Debug APK with Gradle
+      - name: Build Debug APK & AAB with Gradle
         run: |
           cd android
           chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug bundleDebug --no-daemon
 
-      - name: Upload APK artifact
+      - name: Verify generated Debug APK & AAB
+        run: |
+          ls -lh android/app/build/outputs/apk/debug/*.apk
+          ls -lh android/app/build/outputs/bundle/debug/*.aab
+
+      - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: milk-app-apk
           path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Debug AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: milk-app-aab
+          path: android/app/build/outputs/bundle/debug/*.aab
+          if-no-files-found: error
           retention-days: 30
 
       - name: Publish Debug APK to GitHub Releases
@@ -121,7 +161,7 @@ jobs:
           fi
 
   build-release:
-    name: Build Signed Release APK (Optional)
+    name: Build Signed Release APK & AAB (Optional)
     needs: build-debug
     if: needs.build-debug.outputs.has_signing_secrets == 'true'
     runs-on: ubuntu-latest
@@ -130,24 +170,28 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17 (Temurin)
+      - name: Set up JDK 21 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      - name: Set up Node.js
+      - name: Set up Node.js 24 LTS
         uses: actions/setup-node@v4
         with:
           node-version: '24'
 
-      - name: Ensure Android SDK 34 platform & build-tools via runner cmdline-tools
+      - name: Configure Android SDK (API 35 & Build Tools 35.0.0)
         run: |
-          SDK_MANAGER=$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)
-          if [ -n "$SDK_MANAGER" ]; then
-            yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
-            "$SDK_MANAGER" "platforms;android-34" "build-tools;34.0.0"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_MANAGER="$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          if [ -z "$SDK_MANAGER" ]; then
+            echo "Error: sdkmanager not found under $SDK_ROOT"
+            exit 1
           fi
+          yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDK_MANAGER" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Cache Gradle packages
         uses: actions/cache@v4
@@ -155,7 +199,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'package.json') }}
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'package-lock.json', 'package.json') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
 
@@ -167,8 +211,22 @@ jobs:
             npm install --legacy-peer-deps
           fi
 
+      - name: TypeScript validation
+        run: npm run lint
+
       - name: Build web assets
         run: npm run build
+
+      - name: Verify web assets directory exists
+        run: |
+          test -d dist
+          test -f dist/index.html
+
+      - name: Validate Capacitor configuration
+        run: |
+          node -e "const fs=require('fs'); const cfg=JSON.parse(fs.readFileSync('capacitor.config.json','utf8')); if(!cfg.appId || !cfg.webDir) { throw new Error('Invalid capacitor.config.json'); }"
+          npx cap doctor
+          npx cap ls
 
       - name: Sync Capacitor Android
         run: |
@@ -176,6 +234,15 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+
+      - name: Verify Android project files exist
+        run: |
+          test -f android/gradlew
+          test -f android/build.gradle
+          test -f android/app/build.gradle
+          test -f android/gradle/wrapper/gradle-wrapper.properties
+          test -f android/app/src/main/assets/capacitor.config.json
+          test -f android/app/src/main/assets/public/index.html
 
       - name: Configure google-services.json (if committed or in secret)
         env:
@@ -187,7 +254,7 @@ jobs:
             echo "$GOOGLE_SERVICES_B64" | base64 -d > android/app/google-services.json
           fi
 
-      - name: Decode Keystore & Build Signed Release APK
+      - name: Decode Keystore & Build Signed Release APK & AAB
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -197,23 +264,34 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > /tmp/release-keystore.jks
           cd android
           chmod +x ./gradlew
-          ./gradlew assembleRelease --no-daemon \
+          ./gradlew assembleRelease bundleRelease --no-daemon \
             -Pandroid.injected.signing.store.file=/tmp/release-keystore.jks \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
             -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
           rm -f /tmp/release-keystore.jks
 
-      - name: Upload signed release artifact
+      - name: Upload signed release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: milk-app-apk-signed
           path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
           retention-days: 30
 
-      - name: Attach Signed Release APK to GitHub Release
+      - name: Upload signed release AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: milk-app-aab-signed
+          path: android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach Signed Release APK & AAB to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          files: android/app/build/outputs/apk/release/*.apk
+          files: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/bundle/release/*.aab
           make_latest: true

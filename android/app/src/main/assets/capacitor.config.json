@@ -1,0 +1,11 @@
+{
+	"appId": "com.dudherkhata.ledger",
+	"appName": "দুধের খাতা",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https"
+	},
+	"android": {
+		"allowMixedContent": false
+	}
+}
